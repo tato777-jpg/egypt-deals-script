@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.1 — embedded app copy (includes Dream 2000 support;
-// v2.6.1 hides the Jumia FAQ/links/footer bottom block and restores the script
+// Egypt Deals userscript v2.6.2 — embedded app copy (includes Dream 2000 support;
+// v2.6.2 keeps the dragged panel fully inside the viewport so it cannot be
+// dragged off-screen and disappear. v2.6.1 hides the Jumia FAQ/links/footer bottom block and restores the script
 // icon if Jumia removes it. v2.6.0 ports the browser-copy updates: hide suggested/browsing-history sections
 // and the Amazon footer, panel description removed, seller/auto-compare/live-sort
 // options and favorites/watch/share/export buttons moved into Filters.
@@ -2749,8 +2750,10 @@
       let left = origLeft + dx;
       let top = origTop + dy;
       const w = root.offsetWidth;
-      left = Math.max(-w + 80, Math.min(window.innerWidth - 80, left));
-      top = Math.max(0, Math.min(window.innerHeight - 60, top));
+      const h = root.offsetHeight;
+      // خلي اللوحة كلها جوه الشاشة عشان متتسحبش بره وتختفي
+      left = Math.max(0, Math.min(window.innerWidth - w, left));
+      top = Math.max(0, Math.min(window.innerHeight - h, top));
       root.style.left = left + 'px';
       root.style.top = top + 'px';
     }
@@ -2801,8 +2804,9 @@
       const left = parseFloat(pos.left) || 0;
       const top = parseFloat(pos.top) || 0;
       const w = root.offsetWidth || 400;
-      root.style.left = Math.max(-w + 80, Math.min(window.innerWidth - 80, left)) + 'px';
-      root.style.top = Math.max(0, Math.min(window.innerHeight - 60, top)) + 'px';
+      const h = root.offsetHeight || 200;
+      root.style.left = Math.max(0, Math.min(window.innerWidth - w, left)) + 'px';
+      root.style.top = Math.max(0, Math.min(window.innerHeight - h, top)) + 'px';
       root.style.transform = 'none';
       root.style.bottom = 'auto';
     } catch (e) { /* تجاهل */ }

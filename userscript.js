@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.0 — embedded app copy (includes Dream 2000 support;
-// v2.6.0 ports the browser-copy updates: hide suggested/browsing-history sections
+// Egypt Deals userscript v2.6.1 — embedded app copy (includes Dream 2000 support;
+// v2.6.1 hides the Jumia FAQ/links/footer bottom block and restores the script
+// icon if Jumia removes it. v2.6.0 ports the browser-copy updates: hide suggested/browsing-history sections
 // and the Amazon footer, panel description removed, seller/auto-compare/live-sort
 // options and favorites/watch/share/export buttons moved into Filters.
 // app-only changes vs the browser copy: min discount 35% default + adjustable
@@ -651,11 +652,51 @@
   // إخفاء الجزء الأسفل من صفحة أمازون: صندوق «مشاهدة التوصيات الخاصة بك»
   // وتذييل الصفحة كله (من «الرجوع للأعلى» لحد حقوق النشر)
   function hidePageFooter() {
-    if (SITE !== 'amazon') return;
-    document.querySelectorAll('#navFooter, #rhf').forEach(el => {
+    if (SITE === 'amazon') {
+      document.querySelectorAll('#navFooter, #rhf').forEach(el => {
+        el.dataset.egHiddenSection = '1';
+        el.style.setProperty('display', 'none', 'important');
+      });
+      return;
+    }
+    if (SITE === 'jumia') hideJumiaBottom();
+  }
+
+  // إخفاء الجزء الأسفل من صفحة جوميا: قسم الأسئلة الشائعة وروابطه وتذييل
+  // الصفحة كله وشريط ملفات تعريف الارتباط — من غير ما نمس قائمة المنتجات
+  function hideJumiaBottom() {
+    const hideEl = el => {
+      if (!el || el === document.body || el === document.documentElement) return;
+      if (el.id === 'eg-deals-root') return;
+      if (el.querySelector && el.querySelector('#eg-deals-root, article.prd')) return;
       el.dataset.egHiddenSection = '1';
       el.style.setProperty('display', 'none', 'important');
-    });
+    };
+    document.querySelectorAll('footer').forEach(hideEl);
+    const climbWithoutProducts = el => {
+      let target = el;
+      let node = el.parentElement;
+      for (let i = 0; i < 8 && node && node !== document.body; i++) {
+        if (node.querySelector && node.querySelector('article.prd')) break;
+        target = node;
+        node = node.parentElement;
+      }
+      return target;
+    };
+    const findByText = re => {
+      let found = null;
+      document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"],div,span,p').forEach(el => {
+        if (found) return;
+        if (el.closest && el.closest('#eg-deals-root')) return;
+        const text = normalizeSectionText(el.textContent);
+        if (text.length <= 120 && re.test(text)) found = el;
+      });
+      return found;
+    };
+    const faq = findByText(/ال[أا]سئلة الشائعة/);
+    if (faq) hideEl(climbWithoutProducts(faq));
+    const cookies = findByText(/ملفات تعريف الارتباط/);
+    if (cookies) hideEl(climbWithoutProducts(cookies));
   }
 
   function hideRelatedSections() {
@@ -3092,7 +3133,14 @@
   // إخفاء الأقسام المقترحة وتذييل أمازون — فحص أولي وفحص دوري عشان
   // الأقسام اللي بتظهر متأخر بعد تحميل الصفحة
   hideRelatedSections();
-  setInterval(hideRelatedSections, 2000);
+  setInterval(() => {
+    hideRelatedSections();
+    // بعض المواقع (جوميا خصوصاً) بتعيد رسم الصفحة وبتشيل أيقونة الاسكربت —
+    // رجّعها لو اختفت
+    if (document.body && !document.querySelector('#eg-deals-root')) {
+      try { createUI(); } catch (e) { /* تجاهل */ }
+    }
+  }, 2000);
 
   // المواقع دي بتغيّر المحتوى أحياناً من غير ريفرش (نون صفحة تفاعلية) — راقب تغيير الـ URL
   let lastUrl = location.href;

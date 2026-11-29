@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.3 — embedded app copy (includes Dream 2000 support;
-// v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
+// Egypt Deals userscript v2.6.4 — embedded app copy (includes Dream 2000 support;
+// v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
+// half-width on Jumia. v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
 // to switch to the floating draggable panel and back; a watchdog re-anchors the
 // panel if it ever ends up off-screen. v2.6.2 kept the dragged panel inside the viewport so it cannot be
 // dragged off-screen and disappear. v2.6.1 hides the Jumia FAQ/links/footer bottom block and restores the script
@@ -2756,8 +2757,11 @@
       root.style.left = '0';
       root.style.right = '0';
       root.style.bottom = 'auto';
-      root.style.width = '100%';
+      root.style.width = '100vw';
+      root.style.maxWidth = '100vw';
       root.style.transform = 'none';
+      panel.style.width = '100%';
+      panel.style.boxSizing = 'border-box';
       panel.style.display = 'block';
       panel.style.borderRadius = '0 0 16px 16px';
       panel.style.maxHeight = '100dvh';
@@ -2765,6 +2769,7 @@
       if (handle) { handle.style.cursor = 'default'; handle.title = 'صفقات مصر — شريط مثبت أعلى الشاشة'; }
     } else {
       root.style.width = 'min(92vw,370px)';
+      root.style.maxWidth = 'none';
       root.style.right = 'auto';
       panel.style.borderRadius = '16px';
       panel.style.maxHeight = '88vh';
@@ -2788,6 +2793,8 @@
         root.style.bottom = 'auto';
         root.style.transform = 'none';
       }
+      root.style.width = '100vw';
+      root.style.maxWidth = '100vw';
       return;
     }
     const rect = root.getBoundingClientRect();
@@ -2928,7 +2935,7 @@
       'border:1px solid #d5d9d9;overflow:hidden;max-height:88vh;overflow-y:auto;';
 
     panel.innerHTML = `
-      <div id="eg-deals-handle" title="اسحب من هنا لتحريك اللوحة" style="background:#131921;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div id="eg-deals-handle" title="اسحب من هنا لتحريك اللوحة" style="background:#131921;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="font-weight:800;font-size:15px;line-height:1.3">⠿ 🔥 صفقات مصر <span style="background:#ff9900;color:#131921;font-size:11px;padding:2px 7px;border-radius:999px;margin-right:4px">${SITE_LABEL}</span></div>
         <div style="display:flex;gap:6px;align-items:center">
           <button id="eg-deals-mode-toggle" title="بدّل بين الشريط العلوي الثابت والقائمة العائمة" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">📌 عائمة</button>

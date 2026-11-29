@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.7 — embedded app copy (includes Dream 2000 support;
-// v2.6.7: circle/float positioning uses the visual viewport so the menu stays
+// Egypt Deals userscript v2.6.8 — embedded app copy (includes Dream 2000 support;
+// v2.6.8: watched products auto-check every 2 hours, price history is recorded,
+// and good drops notify in-page. v2.6.7: circle/float positioning uses the visual viewport so the menu stays
 // visible on Jumia Arabic's wider layout viewport. v2.6.6: menu defaults to a draggable circle; «📌 ثبّت الدايرة» locks its
 // movement and «🔓 حرّك الدايرة» unlocks it. v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
 // Jumia's wider layout viewport. v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
@@ -258,6 +259,36 @@
     saveWatch(watch);
     return !!watch[info.key];
   }
+  // تسجيل سعر جديد في سجل المنتج وحساب هل هو عرض حلو يستاهل تنبيه
+  function recordWatchPrice(all, key, now) {
+    const item = all[key];
+    if (!item) return null;
+    const history = Array.isArray(item.history) ? item.history : [];
+    const prev = history.length ? history[history.length - 1].price : (item.lastPrice != null ? item.lastPrice : item.price);
+    history.push({ ts: Date.now(), price: now });
+    while (history.length > 50) history.shift();
+    item.history = history;
+    item.lastPrice = now;
+    item.lastCheck = Date.now();
+    const lowest = Math.min.apply(null, history.map(h => h.price));
+    const dropPct = prev > 0 ? ((prev - now) / prev) * 100 : 0;
+    const goodDeal = now < prev && (dropPct >= 5 || now <= lowest);
+    return { prev: prev, dropPct: dropPct, lowest: lowest, goodDeal: goodDeal };
+  }
+
+  function showDealToast(text) {
+    try {
+      document.querySelector('#eg-deals-toast')?.remove();
+      const toast = document.createElement('div');
+      toast.id = 'eg-deals-toast';
+      toast.textContent = text;
+      toast.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#067d62;color:#fff;font-weight:800;font-size:14px;line-height:1.5;padding:12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:92vw;text-align:center;cursor:pointer;font-family:system-ui,sans-serif;';
+      toast.addEventListener('click', () => { toast.remove(); openWatch(); });
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 15000);
+    } catch (e) { /* تجاهل */ }
+  }
+
   function updateWatchCount() {
     if (!watchListBtn) return;
     const all = getWatch();
@@ -2206,7 +2237,7 @@
     if (!items.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding:20px 0;text-align:center;color:#888;font-size:14px;';
-      empty.textContent = 'لسه مفيش منتجات بتتابعها — دوس 👁️ على أي منتج عشان تتابعه، والسكريبت هيفحص سعره لوحده كل 12 ساعة وينبهك لو نزل.';
+      empty.textContent = 'لسه مفيش منتجات بتتابعها — دوس 👁️ على أي منتج عشان تتابعه، والسكريبت هيفحص سعره لوحده كل ساعتين، يسجل الأسعار عنده، وينبهك لو لقى عرض حلو.';
       list.appendChild(empty);
     }
 
@@ -2290,8 +2321,7 @@
           } else {
             const all = getWatch();
             if (all[key]) {
-              all[key].lastPrice = now;
-              all[key].lastCheck = Date.now();
+              recordWatchPrice(all, key, now);
               saveWatch(all);
             }
             if (now < f.price) {
@@ -2321,18 +2351,20 @@
     document.body.appendChild(overlay);
   }
 
-  // فحص تلقائي في الخلفية: مرة كل 12 ساعة، أقدم 5 منتجات بتتابعها — وينبهك لو حاجة نزلت
+  // فحص تلقائي: كل ساعتين، أقدم 10 منتجات بتتابعها — يسجل السعر في السجل
+  // وينبهك لو لقى عرض حلو (نزول 5% أو أكتر أو أقل سعر اتسجل)
   async function maybeAutoCheckWatch() {
     try {
       const watch = getWatch();
       const keys = Object.keys(watch);
       if (!keys.length) return;
       const lastAuto = parseInt(storeGet('watchLastAuto', '0'), 10) || 0;
-      if (Date.now() - lastAuto < 12 * 3600 * 1000) return;
+      if (Date.now() - lastAuto < 2 * 3600 * 1000) return;
       storeSet('watchLastAuto', String(Date.now()));
       const items = keys.map(k => ({ key: k, f: watch[k] }))
         .sort((a, b) => (a.f.lastCheck || 0) - (b.f.lastCheck || 0))
-        .slice(0, 5);
+        .slice(0, 10);
+      const deals = [];
       for (const { key, f } of items) {
         try {
           const html = await gmGet(f.url, 15000);
@@ -2340,19 +2372,24 @@
           if (now !== null) {
             const all = getWatch();
             if (all[key]) {
-              all[key].lastPrice = now;
-              all[key].lastCheck = Date.now();
+              const res = recordWatchPrice(all, key, now);
               saveWatch(all);
+              if (res && res.goodDeal) {
+                deals.push({ title: all[key].title, now: now, prev: res.prev, dropPct: res.dropPct });
+              }
             }
           }
         } catch (e) { /* تجاهل */ }
         await sleep(400);
       }
-      const fresh = getWatch();
-      const drops = Object.values(fresh).filter(x => x.lastPrice !== null && x.lastPrice !== undefined && x.lastPrice < x.price).length;
       updateWatchCount();
-      if (drops > 0) {
-        setStatus('👁️ متابعة: ' + drops + ' منتج من اللي بتتابعهم سعرهم نزل! افتح «المتابعة» عشان تشوفهم.');
+      if (deals.length) {
+        const first = deals[0];
+        const msg = '🔥 عرض حلو: ' + (first.title || 'منتج بتتابعه') + ' نزل لـ ' + formatPrice(first.now) +
+          ' (كان ' + formatPrice(first.prev) + '، نزول ' + Math.round(first.dropPct) + '%)' +
+          (deals.length > 1 ? ' — وفيه ' + (deals.length - 1) + ' عروض تانية في «المتابعة».' : ' — افتح «المتابعة» عشان تشوفه.');
+        setStatus(msg);
+        showDealToast(msg);
       }
     } catch (e) { /* تجاهل */ }
   }
@@ -3437,7 +3474,7 @@
         } else {
           setStatus('افتح أي قسم أو صفحة بحث في ' + SITE_LABEL + '، وبعدين دوس «حمّل كل الصفحات».');
         }
-        // فحص تلقائي للمنتجات اللي بتتابعها (مرة كل 12 ساعة) — بينبهك بس لو حاجة نزلت
+        // فحص تلقائي للمنتجات اللي بتتابعها (كل ساعتين) — يسجل الأسعار وينبهك لو لقى عرض حلو
         maybeAutoCheckWatch();
         // مقارنة تلقائية على أول صفحة بعد ثواني — عشان أختام "أرخص سعر" تظهر من غير ما تدوس حاجة
         setTimeout(() => { try { autoCompareCards(); } catch (e) {} }, 2500);
@@ -3515,5 +3552,9 @@
 
   // احفظ تاريخ الأسعار بشكل دوري
   setInterval(saveHistory, 10000);
+
+  // فحص أسعار المتابعة كل ساعتين طول ما التطبيق مفتوح (الدالة نفسها
+  // بتتأكد إن عدّى ساعتين على آخر فحص قبل ما تشتغل)
+  setInterval(() => { maybeAutoCheckWatch(); }, 30 * 60 * 1000);
 
 })();

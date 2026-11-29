@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.6 — embedded app copy (includes Dream 2000 support;
-// v2.6.6: menu defaults to a draggable circle; «📌 ثبّت الدايرة» locks its
+// Egypt Deals userscript v2.6.7 — embedded app copy (includes Dream 2000 support;
+// v2.6.7: circle/float positioning uses the visual viewport so the menu stays
+// visible on Jumia Arabic's wider layout viewport. v2.6.6: menu defaults to a draggable circle; «📌 ثبّت الدايرة» locks its
 // movement and «🔓 حرّك الدايرة» unlocks it. v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
 // Jumia's wider layout viewport. v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
 // half-width on Jumia. v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
@@ -2727,12 +2728,20 @@
   // وضع القائمة: 'circle' دايرة تتسحب لأي مكان (الافتراضي)، أو 'bar' شريط
   // مثبت أعلى الشاشة، أو 'float' لوحة عائمة قابلة للسحب.
   function panelMode() {
-    const m = storeGet('panelModeV1', 'circle');
+    const m = storeGet('panelModeV2', 'circle');
     return (m === 'bar' || m === 'float') ? m : 'circle';
   }
 
   function setPanelMode(mode) {
-    storeSet('panelModeV1', (mode === 'bar' || mode === 'float') ? mode : 'circle');
+    storeSet('panelModeV2', (mode === 'bar' || mode === 'float') ? mode : 'circle');
+  }
+
+  // حدود الشاشة الظاهرة فعلاً — جوميا العربي بيستخدم عرض تخطيط أوسع من
+  // الشاشة، فالحساب على innerWidth بيحط الدايرة بره الجزء الظاهر
+  function viewBounds() {
+    const vv = window.visualViewport;
+    if (vv) return { left: vv.offsetLeft || 0, top: vv.offsetTop || 0, width: vv.width, height: vv.height };
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
   }
 
   function circlePinned() {
@@ -2747,16 +2756,17 @@
   function clampCircle(root, panelOpen) {
     if (!root) return;
     const size = 56;
+    const vb = viewBounds();
     const rect = root.getBoundingClientRect();
     let left = rect.left;
     let top = rect.top;
     if (panelOpen) {
-      const pw = Math.min(370, window.innerWidth * 0.92);
-      left = Math.max(pw - size + 4, Math.min(window.innerWidth - size - 4, left));
+      const pw = Math.min(370, vb.width * 0.92);
+      left = Math.max(vb.left + pw - size + 4, Math.min(vb.left + vb.width - size - 4, left));
     } else {
-      left = Math.max(4, Math.min(window.innerWidth - size - 4, left));
+      left = Math.max(vb.left + 4, Math.min(vb.left + vb.width - size - 4, left));
     }
-    top = Math.max(4, Math.min(window.innerHeight - size - 4, top));
+    top = Math.max(vb.top + 4, Math.min(vb.top + vb.height - size - 4, top));
     root.style.left = left + 'px';
     root.style.top = top + 'px';
     root.style.transform = 'none';
@@ -2765,8 +2775,9 @@
   }
 
   function restoreCirclePosition(root) {
-    let left = window.innerWidth - 72;
-    let top = Math.max(80, window.innerHeight - 170);
+    const vb = viewBounds();
+    let left = vb.left + vb.width - 72;
+    let top = Math.max(vb.top + 80, vb.top + vb.height - 170);
     try {
       const raw = storeGet('circlePosV1', '');
       const pos = raw ? JSON.parse(raw) : null;
@@ -2783,12 +2794,13 @@
   // القائمة تفتح فوق الدايرة أو تحتها حسب مكانها عشان ما تخرجش بره الشاشة
   function positionCirclePanel(root, panel) {
     if (!root || !panel) return;
+    const vb = viewBounds();
     const rect = root.getBoundingClientRect();
     panel.style.position = 'absolute';
     panel.style.right = '0';
     panel.style.left = 'auto';
-    panel.style.width = 'min(92vw,370px)';
-    if (rect.top > window.innerHeight / 2) {
+    panel.style.width = Math.min(370, vb.width * 0.92) + 'px';
+    if (rect.top > vb.top + vb.height / 2) {
       panel.style.bottom = '64px';
       panel.style.top = 'auto';
     } else {
@@ -2800,13 +2812,14 @@
   // خلي اللوحة العائمة كلها جوه الشاشة (بهامش صغير) مهما اتسحبت
   function clampFloating(root) {
     if (!root) return;
+    const vb = viewBounds();
     const w = root.offsetWidth || 370;
     const h = root.offsetHeight || 200;
     const rect = root.getBoundingClientRect();
-    const maxLeft = Math.max(4, window.innerWidth - w - 4);
-    const maxTop = Math.max(4, window.innerHeight - h - 4);
-    root.style.left = Math.max(4, Math.min(maxLeft, rect.left)) + 'px';
-    root.style.top = Math.max(4, Math.min(maxTop, rect.top)) + 'px';
+    const maxLeft = Math.max(vb.left + 4, vb.left + vb.width - w - 4);
+    const maxTop = Math.max(vb.top + 4, vb.top + vb.height - h - 4);
+    root.style.left = Math.max(vb.left + 4, Math.min(maxLeft, rect.left)) + 'px';
+    root.style.top = Math.max(vb.top + 4, Math.min(maxTop, rect.top)) + 'px';
     root.style.transform = 'none';
     root.style.bottom = 'auto';
     root.style.right = 'auto';
@@ -2865,7 +2878,7 @@
       if (fab) fab.style.display = 'none';
       if (handle) { handle.style.cursor = 'default'; handle.title = 'صفقات مصر — شريط مثبت أعلى الشاشة'; }
     } else {
-      root.style.width = 'min(92vw,370px)';
+      root.style.width = Math.min(370, viewBounds().width * 0.92) + 'px';
       root.style.maxWidth = 'none';
       root.style.right = 'auto';
       panel.style.borderRadius = '16px';
@@ -2900,9 +2913,10 @@
       root.style.maxWidth = 'none';
       return;
     }
+    const vb = viewBounds();
     const rect = root.getBoundingClientRect();
-    const offScreen = rect.right < 40 || rect.left > window.innerWidth - 40 ||
-      rect.bottom < 40 || rect.top > window.innerHeight - 40 || rect.width === 0;
+    const offScreen = rect.right < vb.left + 40 || rect.left > vb.left + vb.width - 40 ||
+      rect.bottom < vb.top + 40 || rect.top > vb.top + vb.height - 40 || rect.width === 0;
     if (offScreen) resetPanelPosition();
     else clampFloating(root);
   }

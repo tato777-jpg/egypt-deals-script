@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.5 — embedded app copy (includes Dream 2000 support;
-// v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
+// Egypt Deals userscript v2.6.6 — embedded app copy (includes Dream 2000 support;
+// v2.6.6: menu defaults to a draggable circle; «📌 ثبّت الدايرة» locks its
+// movement and «🔓 حرّك الدايرة» unlocks it. v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
 // Jumia's wider layout viewport. v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
 // half-width on Jumia. v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
 // to switch to the floating draggable panel and back; a watchdog re-anchors the
@@ -2723,14 +2724,77 @@
 
   // ================= اللوحة (شريط علوي ثابت أو عائمة قابلة للسحب) =================
 
-  // وضع القائمة: 'bar' شريط مثبت أعلى الشاشة (الافتراضي — مستحيل يختفي)،
-  // أو 'float' لوحة عائمة قابلة للسحب. الزرار اللي في الهيدر بيبدّل بينهم.
+  // وضع القائمة: 'circle' دايرة تتسحب لأي مكان (الافتراضي)، أو 'bar' شريط
+  // مثبت أعلى الشاشة، أو 'float' لوحة عائمة قابلة للسحب.
   function panelMode() {
-    return storeGet('panelModeV1', 'bar') === 'float' ? 'float' : 'bar';
+    const m = storeGet('panelModeV1', 'circle');
+    return (m === 'bar' || m === 'float') ? m : 'circle';
   }
 
   function setPanelMode(mode) {
-    storeSet('panelModeV1', mode === 'float' ? 'float' : 'bar');
+    storeSet('panelModeV1', (mode === 'bar' || mode === 'float') ? mode : 'circle');
+  }
+
+  function circlePinned() {
+    return storeGet('circlePinnedV1', '0') === '1';
+  }
+
+  function setCirclePinned(pinned) {
+    storeSet('circlePinnedV1', pinned ? '1' : '0');
+  }
+
+  // خلي الدايرة (والقائمة لو مفتوحة) كلها جوه الشاشة
+  function clampCircle(root, panelOpen) {
+    if (!root) return;
+    const size = 56;
+    const rect = root.getBoundingClientRect();
+    let left = rect.left;
+    let top = rect.top;
+    if (panelOpen) {
+      const pw = Math.min(370, window.innerWidth * 0.92);
+      left = Math.max(pw - size + 4, Math.min(window.innerWidth - size - 4, left));
+    } else {
+      left = Math.max(4, Math.min(window.innerWidth - size - 4, left));
+    }
+    top = Math.max(4, Math.min(window.innerHeight - size - 4, top));
+    root.style.left = left + 'px';
+    root.style.top = top + 'px';
+    root.style.transform = 'none';
+    root.style.bottom = 'auto';
+    root.style.right = 'auto';
+  }
+
+  function restoreCirclePosition(root) {
+    let left = window.innerWidth - 72;
+    let top = Math.max(80, window.innerHeight - 170);
+    try {
+      const raw = storeGet('circlePosV1', '');
+      const pos = raw ? JSON.parse(raw) : null;
+      if (pos && isFinite(parseFloat(pos.left)) && isFinite(parseFloat(pos.top))) {
+        left = parseFloat(pos.left);
+        top = parseFloat(pos.top);
+      }
+    } catch (e) { /* تجاهل */ }
+    root.style.left = left + 'px';
+    root.style.top = top + 'px';
+    clampCircle(root, false);
+  }
+
+  // القائمة تفتح فوق الدايرة أو تحتها حسب مكانها عشان ما تخرجش بره الشاشة
+  function positionCirclePanel(root, panel) {
+    if (!root || !panel) return;
+    const rect = root.getBoundingClientRect();
+    panel.style.position = 'absolute';
+    panel.style.right = '0';
+    panel.style.left = 'auto';
+    panel.style.width = 'min(92vw,370px)';
+    if (rect.top > window.innerHeight / 2) {
+      panel.style.bottom = '64px';
+      panel.style.top = 'auto';
+    } else {
+      panel.style.top = '64px';
+      panel.style.bottom = 'auto';
+    }
   }
 
   // خلي اللوحة العائمة كلها جوه الشاشة (بهامش صغير) مهما اتسحبت
@@ -2748,11 +2812,42 @@
     root.style.right = 'auto';
   }
 
-  function applyPanelMode(root, panel, fab, toggleBtn, bodyEl, minimizeBtn) {
+  function applyPanelMode(root, panel, fab, toggleBtn, bodyEl, minimizeBtn, circleBtn, pinBtn) {
     if (!root || !panel) return;
     const mode = panelMode();
     const handle = panel.querySelector('#eg-deals-handle');
-    if (toggleBtn) toggleBtn.textContent = mode === 'bar' ? '📌 عائمة' : '⬆️ شريط علوي';
+    if (toggleBtn) toggleBtn.textContent = mode === 'circle' ? '⬆️ شريط علوي' : (mode === 'bar' ? '📌 عائمة' : '⭕ دايرة');
+    if (pinBtn) {
+      pinBtn.style.display = mode === 'circle' ? '' : 'none';
+      pinBtn.textContent = circlePinned() ? '🔓 حرّك الدايرة' : '📌 ثبّت الدايرة';
+    }
+    if (mode === 'circle') {
+      root.style.width = '56px';
+      root.style.height = '56px';
+      root.style.maxWidth = 'none';
+      root.style.overflow = 'visible';
+      panel.style.display = 'none';
+      panel.style.borderRadius = '16px';
+      panel.style.maxHeight = '88vh';
+      panel.style.boxSizing = 'border-box';
+      if (fab) fab.style.display = 'none';
+      if (circleBtn) {
+        circleBtn.style.display = 'flex';
+        circleBtn.style.cursor = circlePinned() ? 'pointer' : 'grab';
+      }
+      if (handle) { handle.style.cursor = 'default'; handle.title = 'صفقات مصر'; }
+      restoreCirclePosition(root);
+      positionCirclePanel(root, panel);
+      return;
+    }
+    if (circleBtn) circleBtn.style.display = 'none';
+    root.style.height = 'auto';
+    root.style.overflow = '';
+    panel.style.position = '';
+    panel.style.top = '';
+    panel.style.bottom = '';
+    panel.style.right = '';
+    panel.style.left = '';
     if (mode === 'bar') {
       const vv = window.visualViewport;
       root.style.top = '0';
@@ -2787,6 +2882,13 @@
   function ensurePanelVisible() {
     const root = document.querySelector('#eg-deals-root');
     if (!root) return;
+    if (panelMode() === 'circle') {
+      const panel = root.querySelector('#eg-deals-panel');
+      const open = panel && panel.style.display !== 'none';
+      clampCircle(root, !!open);
+      if (open) positionCirclePanel(root, panel);
+      return;
+    }
     if (panelMode() === 'bar') {
       const vv = window.visualViewport;
       root.style.top = '0';
@@ -2869,6 +2971,13 @@
   function resetPanelPosition() {
     const root = document.querySelector('#eg-deals-root');
     if (!root) return;
+    if (panelMode() === 'circle') {
+      storeSet('circlePosV1', '');
+      restoreCirclePosition(root);
+      const panel = root.querySelector('#eg-deals-panel');
+      if (panel && panel.style.display !== 'none') positionCirclePanel(root, panel);
+      return;
+    }
     if (panelMode() === 'bar') {
       root.style.top = '0';
       root.style.left = '0';
@@ -2929,6 +3038,16 @@
       'background:#131921;color:#fff;font-size:16px;font-weight:800;cursor:pointer;' +
       'box-shadow:0 6px 20px rgba(0,0,0,.35);';
 
+    const circleBtn = document.createElement('button');
+    circleBtn.id = 'eg-deals-circle';
+    circleBtn.textContent = '🔥';
+    circleBtn.title = 'صفقات مصر — دوس للفتح، واسحب للتحريك';
+    circleBtn.style.cssText =
+      'display:none;width:56px;height:56px;border:none;border-radius:50%;' +
+      'background:#131921;color:#fff;font-size:24px;cursor:grab;touch-action:none;' +
+      'align-items:center;justify-content:center;padding:0;' +
+      'box-shadow:0 6px 20px rgba(0,0,0,.35);';
+
     const panel = document.createElement('div');
     panel.id = 'eg-deals-panel';
     panel.style.cssText =
@@ -2939,7 +3058,8 @@
       <div id="eg-deals-handle" title="اسحب من هنا لتحريك اللوحة" style="background:#131921;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="font-weight:800;font-size:15px;line-height:1.3">⠿ 🔥 صفقات مصر <span style="background:#ff9900;color:#131921;font-size:11px;padding:2px 7px;border-radius:999px;margin-right:4px">${SITE_LABEL}</span></div>
         <div style="display:flex;gap:6px;align-items:center">
-          <button id="eg-deals-mode-toggle" title="بدّل بين الشريط العلوي الثابت والقائمة العائمة" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">📌 عائمة</button>
+          <button id="eg-deals-pin-toggle" title="ثبّت الدايرة في مكانها أو فك تثبيتها" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">📌 ثبّت الدايرة</button>
+          <button id="eg-deals-mode-toggle" title="بدّل بين الدايرة والشريط العلوي والقائمة العائمة" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">⬆️ شريط علوي</button>
           <button id="eg-deals-reset-pos" title="رجّع اللوحة لمكانها" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:13px;line-height:1">⤢</button>
           <button id="eg-deals-minimize" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;line-height:1">–</button>
         </div>
@@ -3008,22 +3128,82 @@
 
     root.appendChild(panel);
     root.appendChild(fab);
+    root.appendChild(circleBtn);
     document.body.appendChild(root);
 
     makeDraggable(root, panel.querySelector('#eg-deals-handle'), fab);
     const modeToggleBtn = panel.querySelector('#eg-deals-mode-toggle');
+    const pinToggleBtn = panel.querySelector('#eg-deals-pin-toggle');
     const bodyEl = panel.querySelector('#eg-deals-body');
     const minimizeBtnEl = panel.querySelector('#eg-deals-minimize');
-    applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl);
+    applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl, circleBtn, pinToggleBtn);
     if (modeToggleBtn) {
       modeToggleBtn.addEventListener('click', () => {
-        setPanelMode(panelMode() === 'bar' ? 'float' : 'bar');
-        applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl);
-        setStatus(panelMode() === 'bar'
-          ? 'القائمة بقت شريط مثبت أعلى الشاشة ⬆️ — دوس «📌 عائمة» لو عايزها عائمة وتتحرك.'
-          : 'القائمة بقت عائمة 📌 — اسحبها من الهيدر، ودوس «⬆️ شريط علوي» عشان تثبتها فوق تاني.');
+        const cur = panelMode();
+        setPanelMode(cur === 'circle' ? 'bar' : (cur === 'bar' ? 'float' : 'circle'));
+        applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl, circleBtn, pinToggleBtn);
+        setStatus(panelMode() === 'circle'
+          ? 'القائمة بقت دايرة ⭕ — اسحبها لأي مكان، ودوس «📌 ثبّت الدايرة» عشان تقفل حركتها.'
+          : (panelMode() === 'bar'
+            ? 'القائمة بقت شريط مثبت أعلى الشاشة ⬆️ — دوس «📌 عائمة» لو عايزها عائمة وتتحرك.'
+            : 'القائمة بقت عائمة 📌 — اسحبها من الهيدر، ودوس «⭕ دايرة» عشان ترجع دايرة.'));
       });
     }
+    if (pinToggleBtn) {
+      pinToggleBtn.addEventListener('click', () => {
+        setCirclePinned(!circlePinned());
+        pinToggleBtn.textContent = circlePinned() ? '🔓 حرّك الدايرة' : '📌 ثبّت الدايرة';
+        circleBtn.style.cursor = circlePinned() ? 'pointer' : 'grab';
+        setStatus(circlePinned()
+          ? 'الدايرة اتثبتت في مكانها 📌 — دوس «🔓 حرّك الدايرة» عشان تحركها تاني.'
+          : 'الدايرة بقت حرة 🔓 — اسحبها لأي مكان تحبه.');
+      });
+    }
+    // سحب الدايرة وفتح/قفل القائمة بالدوس عليها
+    let cDragging = false, cMoved = false, cStartX = 0, cStartY = 0, cOrigLeft = 0, cOrigTop = 0;
+    circleBtn.addEventListener('pointerdown', (e) => {
+      cMoved = false;
+      cStartX = e.clientX;
+      cStartY = e.clientY;
+      if (circlePinned()) return;
+      cDragging = true;
+      const rect = root.getBoundingClientRect();
+      cOrigLeft = rect.left;
+      cOrigTop = rect.top;
+      try { circleBtn.setPointerCapture(e.pointerId); } catch (err) { /* تجاهل */ }
+      e.preventDefault();
+    });
+    circleBtn.addEventListener('pointermove', (e) => {
+      if (!cDragging) return;
+      const dx = e.clientX - cStartX;
+      const dy = e.clientY - cStartY;
+      if (Math.abs(dx) + Math.abs(dy) > 5) cMoved = true;
+      root.style.left = (cOrigLeft + dx) + 'px';
+      root.style.top = (cOrigTop + dy) + 'px';
+      clampCircle(root, panel.style.display !== 'none');
+      if (panel.style.display !== 'none') positionCirclePanel(root, panel);
+    });
+    const circleUp = () => {
+      if (cDragging && cMoved) {
+        storeSet('circlePosV1', JSON.stringify({ left: root.style.left, top: root.style.top }));
+      }
+      cDragging = false;
+    };
+    circleBtn.addEventListener('pointerup', circleUp);
+    circleBtn.addEventListener('pointercancel', circleUp);
+    circleBtn.addEventListener('click', () => {
+      if (cMoved) { cMoved = false; return; }
+      const open = panel.style.display !== 'none';
+      if (open) {
+        panel.style.display = 'none';
+        clampCircle(root, false);
+      } else {
+        clampCircle(root, true);
+        positionCirclePanel(root, panel);
+        panel.style.display = 'block';
+        if (bodyEl) bodyEl.style.display = 'flex';
+      }
+    });
     if (!window.__egDealsResizeBound) {
       window.__egDealsResizeBound = true;
       window.addEventListener('resize', ensurePanelVisible);
@@ -3208,6 +3388,11 @@
     resetPosBtn.addEventListener('click', resetPanelPosition);
 
     minimizeBtn.addEventListener('click', () => {
+      if (panelMode() === 'circle') {
+        panel.style.display = 'none';
+        clampCircle(root, false);
+        return;
+      }
       if (panelMode() === 'bar') {
         // في وضع الشريط: صغّر جسم القائمة وسيب الشريط العلوي ظاهر
         const collapsed = bodyEl && bodyEl.style.display === 'none';

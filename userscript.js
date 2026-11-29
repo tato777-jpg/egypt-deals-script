@@ -1,6 +1,8 @@
 
-// Egypt Deals userscript v2.6.2 — embedded app copy (includes Dream 2000 support;
-// v2.6.2 keeps the dragged panel fully inside the viewport so it cannot be
+// Egypt Deals userscript v2.6.3 — embedded app copy (includes Dream 2000 support;
+// v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
+// to switch to the floating draggable panel and back; a watchdog re-anchors the
+// panel if it ever ends up off-screen. v2.6.2 kept the dragged panel inside the viewport so it cannot be
 // dragged off-screen and disappear. v2.6.1 hides the Jumia FAQ/links/footer bottom block and restores the script
 // icon if Jumia removes it. v2.6.0 ports the browser-copy updates: hide suggested/browsing-history sections
 // and the Amazon footer, panel description removed, seller/auto-compare/live-sort
@@ -2717,13 +2719,90 @@
     setStatus('تم تصدير ' + cards.length + ' منتج مرتبين من أكبر خصم ✅ — الملف هيتفتح في Excel.');
   }
 
-  // ================= اللوحة (عائمة وقابلة للسحب) =================
+  // ================= اللوحة (شريط علوي ثابت أو عائمة قابلة للسحب) =================
+
+  // وضع القائمة: 'bar' شريط مثبت أعلى الشاشة (الافتراضي — مستحيل يختفي)،
+  // أو 'float' لوحة عائمة قابلة للسحب. الزرار اللي في الهيدر بيبدّل بينهم.
+  function panelMode() {
+    return storeGet('panelModeV1', 'bar') === 'float' ? 'float' : 'bar';
+  }
+
+  function setPanelMode(mode) {
+    storeSet('panelModeV1', mode === 'float' ? 'float' : 'bar');
+  }
+
+  // خلي اللوحة العائمة كلها جوه الشاشة (بهامش صغير) مهما اتسحبت
+  function clampFloating(root) {
+    if (!root) return;
+    const w = root.offsetWidth || 370;
+    const h = root.offsetHeight || 200;
+    const rect = root.getBoundingClientRect();
+    const maxLeft = Math.max(4, window.innerWidth - w - 4);
+    const maxTop = Math.max(4, window.innerHeight - h - 4);
+    root.style.left = Math.max(4, Math.min(maxLeft, rect.left)) + 'px';
+    root.style.top = Math.max(4, Math.min(maxTop, rect.top)) + 'px';
+    root.style.transform = 'none';
+    root.style.bottom = 'auto';
+    root.style.right = 'auto';
+  }
+
+  function applyPanelMode(root, panel, fab, toggleBtn, bodyEl, minimizeBtn) {
+    if (!root || !panel) return;
+    const mode = panelMode();
+    const handle = panel.querySelector('#eg-deals-handle');
+    if (toggleBtn) toggleBtn.textContent = mode === 'bar' ? '📌 عائمة' : '⬆️ شريط علوي';
+    if (mode === 'bar') {
+      root.style.top = '0';
+      root.style.left = '0';
+      root.style.right = '0';
+      root.style.bottom = 'auto';
+      root.style.width = '100%';
+      root.style.transform = 'none';
+      panel.style.display = 'block';
+      panel.style.borderRadius = '0 0 16px 16px';
+      panel.style.maxHeight = '100dvh';
+      if (fab) fab.style.display = 'none';
+      if (handle) { handle.style.cursor = 'default'; handle.title = 'صفقات مصر — شريط مثبت أعلى الشاشة'; }
+    } else {
+      root.style.width = 'min(92vw,370px)';
+      root.style.right = 'auto';
+      panel.style.borderRadius = '16px';
+      panel.style.maxHeight = '88vh';
+      if (bodyEl) bodyEl.style.display = 'flex';
+      if (minimizeBtn) minimizeBtn.textContent = '–';
+      if (handle) { handle.style.cursor = 'grab'; handle.title = 'اسحب من هنا لتحريك اللوحة'; }
+      restorePanelPosition();
+      clampFloating(root);
+    }
+  }
+
+  // حارس ظهور: لو اللوحة خرجت بره الشاشة لأي سبب، رجّعها فوراً
+  function ensurePanelVisible() {
+    const root = document.querySelector('#eg-deals-root');
+    if (!root) return;
+    if (panelMode() === 'bar') {
+      if (root.style.top !== '0px' && root.style.top !== '0') {
+        root.style.top = '0';
+        root.style.left = '0';
+        root.style.right = '0';
+        root.style.bottom = 'auto';
+        root.style.transform = 'none';
+      }
+      return;
+    }
+    const rect = root.getBoundingClientRect();
+    const offScreen = rect.right < 40 || rect.left > window.innerWidth - 40 ||
+      rect.bottom < 40 || rect.top > window.innerHeight - 40 || rect.width === 0;
+    if (offScreen) resetPanelPosition();
+    else clampFloating(root);
+  }
 
   function makeDraggable(root, headerEl, fabEl) {
     let dragging = false, moved = false;
     let startX = 0, startY = 0, origLeft = 0, origTop = 0;
 
     function onDown(e, allowButton) {
+      if (panelMode() !== 'float') return; // السحب في الوضع العائم بس
       if (!allowButton && e.target.closest && e.target.closest('button, input, label')) return;
       dragging = true;
       moved = false;
@@ -2747,15 +2826,10 @@
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
       if (Math.abs(dx) + Math.abs(dy) > 5) moved = true;
-      let left = origLeft + dx;
-      let top = origTop + dy;
-      const w = root.offsetWidth;
-      const h = root.offsetHeight;
+      root.style.left = (origLeft + dx) + 'px';
+      root.style.top = (origTop + dy) + 'px';
       // خلي اللوحة كلها جوه الشاشة عشان متتسحبش بره وتختفي
-      left = Math.max(0, Math.min(window.innerWidth - w, left));
-      top = Math.max(0, Math.min(window.innerHeight - h, top));
-      root.style.left = left + 'px';
-      root.style.top = top + 'px';
+      clampFloating(root);
     }
 
     function onUp() {
@@ -2787,6 +2861,14 @@
   function resetPanelPosition() {
     const root = document.querySelector('#eg-deals-root');
     if (!root) return;
+    if (panelMode() === 'bar') {
+      root.style.top = '0';
+      root.style.left = '0';
+      root.style.right = '0';
+      root.style.bottom = 'auto';
+      root.style.transform = 'none';
+      return;
+    }
     root.style.left = '50%';
     root.style.top = 'auto';
     root.style.bottom = '14px';
@@ -2795,20 +2877,21 @@
   }
 
   function restorePanelPosition() {
+    if (panelMode() !== 'float') return;
     try {
       const raw = storeGet('panelPos', '');
       const pos = raw ? JSON.parse(raw) : null;
       if (!pos || !pos.left) return;
       const root = document.querySelector('#eg-deals-root');
       if (!root) return;
-      const left = parseFloat(pos.left) || 0;
-      const top = parseFloat(pos.top) || 0;
-      const w = root.offsetWidth || 400;
-      const h = root.offsetHeight || 200;
-      root.style.left = Math.max(0, Math.min(window.innerWidth - w, left)) + 'px';
-      root.style.top = Math.max(0, Math.min(window.innerHeight - h, top)) + 'px';
+      const left = parseFloat(pos.left);
+      const top = parseFloat(pos.top);
+      if (!isFinite(left) || !isFinite(top)) return;
+      root.style.left = left + 'px';
+      root.style.top = top + 'px';
       root.style.transform = 'none';
       root.style.bottom = 'auto';
+      clampFloating(root);
     } catch (e) { /* تجاهل */ }
   }
 
@@ -2847,12 +2930,13 @@
     panel.innerHTML = `
       <div id="eg-deals-handle" title="اسحب من هنا لتحريك اللوحة" style="background:#131921;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div style="font-weight:800;font-size:15px;line-height:1.3">⠿ 🔥 صفقات مصر <span style="background:#ff9900;color:#131921;font-size:11px;padding:2px 7px;border-radius:999px;margin-right:4px">${SITE_LABEL}</span></div>
-        <div style="display:flex;gap:6px">
+        <div style="display:flex;gap:6px;align-items:center">
+          <button id="eg-deals-mode-toggle" title="بدّل بين الشريط العلوي الثابت والقائمة العائمة" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">📌 عائمة</button>
           <button id="eg-deals-reset-pos" title="رجّع اللوحة لمكانها" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:13px;line-height:1">⤢</button>
           <button id="eg-deals-minimize" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;line-height:1">–</button>
         </div>
       </div>
-      <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+      <div id="eg-deals-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
         <button id="eg-deals-load" style="width:100%;padding:12px;border:none;border-radius:10px;background:#067d62;color:#fff;font-weight:800;font-size:15px;cursor:pointer">▶️ حمّل كل الصفحات</button>
         <button id="eg-deals-sort" style="width:100%;padding:11px;border:none;border-radius:10px;background:#ff9900;color:#131921;font-weight:800;font-size:14px;cursor:pointer">🔥 رتّب حسب الخصم (الأكبر الأول)</button>
         <button id="eg-deals-scan" style="width:100%;padding:11px;border:none;border-radius:10px;background:#232f3e;color:#fff;font-weight:800;font-size:14px;cursor:pointer">🏆 أقوى عروض السوق</button>
@@ -2919,7 +3003,24 @@
     document.body.appendChild(root);
 
     makeDraggable(root, panel.querySelector('#eg-deals-handle'), fab);
-    restorePanelPosition();
+    const modeToggleBtn = panel.querySelector('#eg-deals-mode-toggle');
+    const bodyEl = panel.querySelector('#eg-deals-body');
+    const minimizeBtnEl = panel.querySelector('#eg-deals-minimize');
+    applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl);
+    if (modeToggleBtn) {
+      modeToggleBtn.addEventListener('click', () => {
+        setPanelMode(panelMode() === 'bar' ? 'float' : 'bar');
+        applyPanelMode(root, panel, fab, modeToggleBtn, bodyEl, minimizeBtnEl);
+        setStatus(panelMode() === 'bar'
+          ? 'القائمة بقت شريط مثبت أعلى الشاشة ⬆️ — دوس «📌 عائمة» لو عايزها عائمة وتتحرك.'
+          : 'القائمة بقت عائمة 📌 — اسحبها من الهيدر، ودوس «⬆️ شريط علوي» عشان تثبتها فوق تاني.');
+      });
+    }
+    if (!window.__egDealsResizeBound) {
+      window.__egDealsResizeBound = true;
+      window.addEventListener('resize', ensurePanelVisible);
+      window.addEventListener('orientationchange', ensurePanelVisible);
+    }
 
     statusEl = panel.querySelector('#eg-deals-status');
     progWrap = panel.querySelector('#eg-deals-progress');
@@ -3095,6 +3196,13 @@
     resetPosBtn.addEventListener('click', resetPanelPosition);
 
     minimizeBtn.addEventListener('click', () => {
+      if (panelMode() === 'bar') {
+        // في وضع الشريط: صغّر جسم القائمة وسيب الشريط العلوي ظاهر
+        const collapsed = bodyEl && bodyEl.style.display === 'none';
+        if (bodyEl) bodyEl.style.display = collapsed ? 'flex' : 'none';
+        minimizeBtn.textContent = collapsed ? '–' : '+';
+        return;
+      }
       panel.style.display = 'none';
       fab.style.display = 'block';
     });
@@ -3143,6 +3251,8 @@
     // رجّعها لو اختفت
     if (document.body && !document.querySelector('#eg-deals-root')) {
       try { createUI(); } catch (e) { /* تجاهل */ }
+    } else {
+      try { ensurePanelVisible(); } catch (e) { /* تجاهل */ }
     }
   }, 2000);
 

@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.4 — embedded app copy (includes Dream 2000 support;
-// v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
+// Egypt Deals userscript v2.6.5 — embedded app copy (includes Dream 2000 support;
+// v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
+// Jumia's wider layout viewport. v2.6.4: top bar spans the full viewport width (100vw) so it cannot render
 // half-width on Jumia. v2.6.3: menu defaults to a fixed top bar (always visible) with a header button
 // to switch to the floating draggable panel and back; a watchdog re-anchors the
 // panel if it ever ends up off-screen. v2.6.2 kept the dragged panel inside the viewport so it cannot be
@@ -2753,12 +2754,13 @@
     const handle = panel.querySelector('#eg-deals-handle');
     if (toggleBtn) toggleBtn.textContent = mode === 'bar' ? '📌 عائمة' : '⬆️ شريط علوي';
     if (mode === 'bar') {
+      const vv = window.visualViewport;
       root.style.top = '0';
-      root.style.left = '0';
-      root.style.right = '0';
+      root.style.left = (vv ? vv.offsetLeft : 0) + 'px';
+      root.style.right = 'auto';
       root.style.bottom = 'auto';
-      root.style.width = '100vw';
-      root.style.maxWidth = '100vw';
+      root.style.width = (vv ? vv.width : window.innerWidth) + 'px';
+      root.style.maxWidth = 'none';
       root.style.transform = 'none';
       panel.style.width = '100%';
       panel.style.boxSizing = 'border-box';
@@ -2786,15 +2788,14 @@
     const root = document.querySelector('#eg-deals-root');
     if (!root) return;
     if (panelMode() === 'bar') {
-      if (root.style.top !== '0px' && root.style.top !== '0') {
-        root.style.top = '0';
-        root.style.left = '0';
-        root.style.right = '0';
-        root.style.bottom = 'auto';
-        root.style.transform = 'none';
-      }
-      root.style.width = '100vw';
-      root.style.maxWidth = '100vw';
+      const vv = window.visualViewport;
+      root.style.top = '0';
+      root.style.left = (vv ? vv.offsetLeft : 0) + 'px';
+      root.style.right = 'auto';
+      root.style.bottom = 'auto';
+      root.style.transform = 'none';
+      root.style.width = (vv ? vv.width : window.innerWidth) + 'px';
+      root.style.maxWidth = 'none';
       return;
     }
     const rect = root.getBoundingClientRect();
@@ -3027,6 +3028,10 @@
       window.__egDealsResizeBound = true;
       window.addEventListener('resize', ensurePanelVisible);
       window.addEventListener('orientationchange', ensurePanelVisible);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', ensurePanelVisible);
+        window.visualViewport.addEventListener('scroll', ensurePanelVisible);
+      }
     }
 
     statusEl = panel.querySelector('#eg-deals-status');

@@ -1,6 +1,7 @@
 
-// Egypt Deals userscript v2.6.9 — embedded app copy (includes Dream 2000 support;
-// v2.6.9: Amazon-only panel cleanup (no cross-store compare UI), card badges only on
+// Egypt Deals userscript v2.6.10 — embedded app copy (includes Dream 2000 support;
+// v2.6.10: power toggle in the panel header disables the whole script (page reloads
+// clean; tapping the paused circle re-enables it). v2.6.9: Amazon-only panel cleanup (no cross-store compare UI), card badges only on
 // listing/deals pages (not the homepage), hide-sponsored filter, 70% min-discount chip,
 // and the circle keeps a 12px margin inside the visual viewport. v2.6.8: watched products auto-check every 2 hours, price history is recorded,
 // and good drops notify in-page. v2.6.7: circle/float positioning uses the visual viewport so the menu stays
@@ -78,6 +79,14 @@
     try { if (typeof GM_setValue === 'function') GM_setValue(key, val); } catch (e) { /* تجاهل */ }
     try { localStorage.setItem('egDeals_' + key, val); } catch (e) { /* تجاهل */ }
     memStore[key] = val;
+  }
+
+  // زرار الطاقة: تعطيل السكريبت كله أو تشغيله — الحالة محفوظة
+  function scriptEnabled() {
+    return storeGet('scriptEnabledV1', '1') !== '0';
+  }
+  function setScriptEnabled(on) {
+    storeSet('scriptEnabledV1', on ? '1' : '0');
   }
   function storeJSON(key, def) {
     const raw = storeGet(key, null);
@@ -702,6 +711,7 @@
   // إخفاء الجزء الأسفل من صفحة أمازون: صندوق «مشاهدة التوصيات الخاصة بك»
   // وتذييل الصفحة كله (من «الرجوع للأعلى» لحد حقوق النشر)
   function hidePageFooter() {
+    if (!scriptEnabled()) return;
     if (SITE === 'amazon') {
       document.querySelectorAll('#navFooter, #rhf').forEach(el => {
         el.dataset.egHiddenSection = '1';
@@ -750,6 +760,7 @@
   }
 
   function hideRelatedSections() {
+    if (!scriptEnabled()) return;
     try {
       hidePageFooter();
       const seen = new Set();
@@ -923,7 +934,7 @@
   }
 
   function decorateCards(cards) {
-    if (!isListingPage()) return;
+    if (!scriptEnabled() || !isListingPage()) return;
     cards.forEach(c => {
       try { decorateCard(c); } catch (e) { /* تجاهل */ }
     });
@@ -955,7 +966,7 @@
   }
 
   function applyAllFilters(onlyCards) {
-    if (!isListingPage()) return { total: 0, visible: 0 };
+    if (!scriptEnabled() || !isListingPage()) return { total: 0, visible: 0 };
     const cards = onlyCards || getCards();
     let visible = 0;
     cards.forEach(card => {
@@ -1106,6 +1117,7 @@
   // opts.sort === false: فلترة بس من غير إعادة ترتيب — الكروت بتفضل بترتيب
   // المتجر (الوضع الافتراضي — أسرع، والترتيب بيتعمل بزرار «رتّب حسب الخصم»)
   function sortByDiscount(opts) {
+    if (!scriptEnabled()) return null;
     try {
       const cards = getCards();
       if (!cards.length) return null;
@@ -1451,6 +1463,7 @@
   }
 
   async function loadAllPages() {
+    if (!scriptEnabled()) { setStatus('السكريبت متعطل — دوس ▶️ تشغيل عشان يشتغل.', true); return; }
     if (isLoading || isScanning) return;
     const container = getMainParent();
     mainContainer = container; // عشان إزالة الكروت متشيلش الحاوية نفسها
@@ -2367,6 +2380,7 @@
   // فحص تلقائي: كل ساعتين، أقدم 10 منتجات بتتابعها — يسجل السعر في السجل
   // وينبهك لو لقى عرض حلو (نزول 5% أو أكتر أو أقل سعر اتسجل)
   async function maybeAutoCheckWatch() {
+    if (!scriptEnabled()) return;
     try {
       const watch = getWatch();
       const keys = Object.keys(watch);
@@ -3104,7 +3118,7 @@
 
     const circleBtn = document.createElement('button');
     circleBtn.id = 'eg-deals-circle';
-    circleBtn.textContent = '🔥';
+    circleBtn.textContent = scriptEnabled() ? '🔥' : '⏸️';
     circleBtn.title = 'صفقات مصر — دوس للفتح، واسحب للتحريك';
     circleBtn.style.cssText =
       'display:none;width:56px;height:56px;border:none;border-radius:50%;' +
@@ -3122,6 +3136,7 @@
       <div id="eg-deals-handle" title="اسحب من هنا لتحريك اللوحة" style="background:#131921;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="font-weight:800;font-size:15px;line-height:1.3">⠿ 🔥 صفقات مصر <span style="background:#ff9900;color:#131921;font-size:11px;padding:2px 7px;border-radius:999px;margin-right:4px">${SITE_LABEL}</span></div>
         <div style="display:flex;gap:6px;align-items:center">
+          <button id="eg-deals-power" title="تعطيل السكريبت كله أو تشغيله" style="background:#b12704;border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:800;line-height:1">⏸️ تعطيل</button>
           <button id="eg-deals-pin-toggle" title="ثبّت الدايرة في مكانها أو فك تثبيتها" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">📌 ثبّت الدايرة</button>
           <button id="eg-deals-mode-toggle" title="بدّل بين الدايرة والشريط العلوي والقائمة العائمة" style="background:rgba(255,255,255,.15);border:none;color:#fff;height:28px;padding:0 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:700;line-height:1">⬆️ شريط علوي</button>
           <button id="eg-deals-reset-pos" title="رجّع اللوحة لمكانها" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:13px;line-height:1">⤢</button>
@@ -3218,6 +3233,26 @@
           : 'الدايرة بقت حرة 🔓 — اسحبها لأي مكان تحبه.');
       });
     }
+    const powerBtn = panel.querySelector('#eg-deals-power');
+    function refreshPower() {
+      const on = scriptEnabled();
+      if (powerBtn) {
+        powerBtn.textContent = on ? '⏸️ تعطيل' : '▶️ تشغيل';
+        powerBtn.style.background = on ? '#b12704' : '#067d62';
+      }
+      circleBtn.textContent = on ? '🔥' : '⏸️';
+      circleBtn.style.background = on ? '#131921' : '#565959';
+      circleBtn.title = on ? 'صفقات مصر — دوس للفتح، واسحب للتحريك' : 'السكريبت متعطل — دوس عشان يشتغل';
+      if (bodyEl) bodyEl.style.display = on ? 'flex' : 'none';
+    }
+    if (powerBtn) {
+      powerBtn.addEventListener('click', () => {
+        setScriptEnabled(!scriptEnabled());
+        location.reload();
+      });
+    }
+    refreshPower();
+
     // سحب الدايرة وفتح/قفل القائمة بالدوس عليها
     let cDragging = false, cMoved = false, cStartX = 0, cStartY = 0, cOrigLeft = 0, cOrigTop = 0;
     circleBtn.addEventListener('pointerdown', (e) => {
@@ -3252,6 +3287,7 @@
     circleBtn.addEventListener('pointercancel', circleUp);
     circleBtn.addEventListener('click', () => {
       if (cMoved) { cMoved = false; return; }
+      if (!scriptEnabled()) { setScriptEnabled(true); location.reload(); return; }
       const open = panel.style.display !== 'none';
       if (open) {
         panel.style.display = 'none';
@@ -3480,6 +3516,8 @@
       fab.style.display = 'none';
       panel.style.display = 'block';
     });
+
+    if (!scriptEnabled()) setStatus('السكريبت متعطل ⏸️ — دوس ▶️ تشغيل أو دوس على الدايرة عشان يشتغل.');
 
     // بادجات الخصم على أول صفحة + رسالة البداية
     setTimeout(() => {

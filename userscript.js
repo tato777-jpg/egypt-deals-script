@@ -1,6 +1,6 @@
 
-// Egypt Deals userscript v2.6.10 — embedded app copy (includes Dream 2000 support;
-// v2.6.10: power toggle in the panel header disables the whole script (page reloads
+// Egypt Deals userscript v2.6.11 — embedded app copy (includes Dream 2000 support;
+// v2.6.11: seller filter also accepts Amazon Resale. v2.6.10: power toggle in the panel header disables the whole script (page reloads
 // clean; tapping the paused circle re-enables it). v2.6.9: Amazon-only panel cleanup (no cross-store compare UI), card badges only on
 // listing/deals pages (not the homepage), hide-sponsored filter, 70% min-discount chip,
 // and the circle keeps a 12px margin inside the visual viewport. v2.6.8: watched products auto-check every 2 hours, price history is recorded,
@@ -951,7 +951,7 @@
       if (card.querySelector('i.a-icon-prime, .a-icon-prime, [aria-label*="Prime"]')) return true;
     } catch (e) { /* تجاهل */ }
     const text = card.textContent || '';
-    return /Ships from Amazon|Fulfilled by Amazon|تشحن من أمازون|الشحن من أمازون/i.test(text);
+    return /Ships from Amazon|Fulfilled by Amazon|Amazon Resale|Sold by Amazon|تشحن من أمازون|الشحن من أمازون|يباع من Amazon/i.test(text);
   }
 
   // onlyCards اختياري: لو اتمرر، الفلترة بتتطبق على الكروت دي بس (المحمّل
@@ -3151,9 +3151,9 @@
         <div id="eg-deals-filters" style="display:none;flex-direction:column;gap:10px;background:#f7f7f7;border-radius:10px;padding:10px">
           <div id="eg-deals-seller-row" style="${SITE === 'amazon' ? '' : 'display:none'}">
             <label style="font-size:14px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
-              <input type="checkbox" id="eg-deals-amazon-only" style="width:18px;height:18px"> البائع: Amazon.eg فقط
+              <input type="checkbox" id="eg-deals-amazon-only" style="width:18px;height:18px"> البائع: Amazon.eg و Amazon Resale
             </label>
-            <div style="font-size:11px;color:#888;line-height:1.4;margin-top:2px">بيعتمد على علامة برايم و«الشحن من أمازون» — أمازون مش بيكتب اسم البائع في نتائج البحث.</div>
+            <div style="font-size:11px;color:#888;line-height:1.4;margin-top:2px">بيقبل Amazon.eg و Amazon Resale، وبيعتمد على علامة برايم و«الشحن من أمازون» — أمازون مش بيكتب اسم البائع في نتائج البحث.</div>
           </div>
           <label style="font-size:13px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
             <input type="checkbox" id="eg-deals-hide-sponsored" style="width:18px;height:18px"> 🚫 إخفاء الممول

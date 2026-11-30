@@ -1,6 +1,8 @@
 
-// Egypt Deals userscript v2.6.8 — embedded app copy (includes Dream 2000 support;
-// v2.6.8: watched products auto-check every 2 hours, price history is recorded,
+// Egypt Deals userscript v2.6.9 — embedded app copy (includes Dream 2000 support;
+// v2.6.9: Amazon-only panel cleanup (no cross-store compare UI), card badges only on
+// listing/deals pages (not the homepage), hide-sponsored filter, 70% min-discount chip,
+// and the circle keeps a 12px margin inside the visual viewport. v2.6.8: watched products auto-check every 2 hours, price history is recorded,
 // and good drops notify in-page. v2.6.7: circle/float positioning uses the visual viewport so the menu stays
 // visible on Jumia Arabic's wider layout viewport. v2.6.6: menu defaults to a draggable circle; «📌 ثبّت الدايرة» locks its
 // movement and «🔓 حرّك الدايرة» unlocks it. v2.6.5: top bar sizes to the visual viewport so it stays fully visible on
@@ -42,10 +44,20 @@
     return SITE === 'amazon' && /^\/(deals|whitefriday)(\/|$)/.test(location.pathname);
   }
 
+  // صفحات قوائم المنتجات بس — الصفحة الرئيسية وصفحة المنتج مفيهومش علامات
+  // ولا فلاتر عشان الشكل يفضل نضيف
+  function isListingPage() {
+    if (SITE !== 'amazon') return true;
+    if (isDealsPage()) return true;
+    return /^\/(s|b|gp\/browse\.html|gp\/goldbox|gp\/bestsellers|gp\/new-releases|gp\/movers-and-shakers)(\/|$)/.test(location.pathname) ||
+      /[?&](k|node)=/.test(location.search);
+  }
+
   // حالة التشغيل والفلاتر
   let isLoading = false, isScanning = false, stopRequested = false;
   let mainContainer = null; // الحاوية الرئيسية للمنتجات — مبتتشالش أبداً عشان التحميل يفضل شغال
   let amazonOnly = false, priceMin = null, priceMax = null, rating4 = false, realOnly = false, marketOnly = false;
+  let hideSponsored = true;
 
   // ================= تخزين (GM مع بدائل) =================
   const memStore = {};
@@ -873,17 +885,6 @@
     stamp.style.display = 'none';
     box.appendChild(stamp);
 
-    const cmpBtn = document.createElement('button');
-    cmpBtn.className = 'eg-btn-cmp';
-    cmpBtn.type = 'button';
-    cmpBtn.textContent = '🔍 قارن';
-    cmpBtn.style.cssText = miniBtnCss();
-    cmpBtn.addEventListener('click', e => {
-      e.preventDefault(); e.stopPropagation();
-      compareOneCard(card, cmpBtn);
-    });
-    box.appendChild(cmpBtn);
-
     const favBtn = document.createElement('button');
     favBtn.className = 'eg-btn-fav';
     favBtn.type = 'button';
@@ -922,6 +923,7 @@
   }
 
   function decorateCards(cards) {
+    if (!isListingPage()) return;
     cards.forEach(c => {
       try { decorateCard(c); } catch (e) { /* تجاهل */ }
     });
@@ -943,7 +945,17 @@
 
   // onlyCards اختياري: لو اتمرر، الفلترة بتتطبق على الكروت دي بس (المحمّل
   // بيمرر الكروت الجديدة بس عشان ميلفّش على آلاف المنتجات مع كل صفحة)
+  function isSponsoredCard(card) {
+    try {
+      const t = (card.getAttribute && card.getAttribute('data-component-type')) || '';
+      if (/sponsored/i.test(t)) return true;
+      const txt = card.textContent || '';
+      return /\bSponsored\b|ممول|إعلان مدفوع/i.test(txt);
+    } catch (e) { return false; }
+  }
+
   function applyAllFilters(onlyCards) {
+    if (!isListingPage()) return { total: 0, visible: 0 };
     const cards = onlyCards || getCards();
     let visible = 0;
     cards.forEach(card => {
@@ -956,6 +968,7 @@
         const dd = parseFloat(card.dataset.egDiscount || '');
         if (!isNaN(dd) && (!dd || dd < MIN_DISCOUNT)) show = false;
       }
+      if (show && hideSponsored && isSponsoredCard(card)) show = false;
       if (show && SITE === 'amazon' && amazonOnly && !isAmazonCard(card)) show = false;
       if (show && (priceMin !== null || priceMax !== null)) {
         const p = parseFloat(card.dataset.egPrice || '');
@@ -2795,15 +2808,15 @@
     const size = 56;
     const vb = viewBounds();
     const rect = root.getBoundingClientRect();
-    let left = rect.left;
-    let top = rect.top;
+    let left = rect.left + vb.left;
+    let top = rect.top + vb.top;
     if (panelOpen) {
       const pw = Math.min(370, vb.width * 0.92);
-      left = Math.max(vb.left + pw - size + 4, Math.min(vb.left + vb.width - size - 4, left));
+      left = Math.max(vb.left + pw - size + 12, Math.min(vb.left + vb.width - size - 12, left));
     } else {
-      left = Math.max(vb.left + 4, Math.min(vb.left + vb.width - size - 4, left));
+      left = Math.max(vb.left + 12, Math.min(vb.left + vb.width - size - 12, left));
     }
-    top = Math.max(vb.top + 4, Math.min(vb.top + vb.height - size - 4, top));
+    top = Math.max(vb.top + 12, Math.min(vb.top + vb.height - size - 12, top));
     root.style.left = left + 'px';
     root.style.top = top + 'px';
     root.style.transform = 'none';
@@ -2813,8 +2826,8 @@
 
   function restoreCirclePosition(root) {
     const vb = viewBounds();
-    let left = vb.left + vb.width - 72;
-    let top = Math.max(vb.top + 80, vb.top + vb.height - 170);
+    let left = vb.left + vb.width - 68;
+    let top = Math.max(vb.top + 80, vb.top + vb.height - 68);
     try {
       const raw = storeGet('circlePosV1', '');
       const pos = raw ? JSON.parse(raw) : null;
@@ -3064,7 +3077,7 @@
   }
 
   function filtersActive() {
-    return amazonOnly || priceMin !== null || priceMax !== null || rating4 || realOnly || marketOnly;
+    return amazonOnly || hideSponsored || priceMin !== null || priceMax !== null || rating4 || realOnly || marketOnly;
   }
 
   function createUI() {
@@ -3118,19 +3131,17 @@
       <div id="eg-deals-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
         <button id="eg-deals-load" style="width:100%;padding:12px;border:none;border-radius:10px;background:#067d62;color:#fff;font-weight:800;font-size:15px;cursor:pointer">▶️ حمّل كل الصفحات</button>
         <button id="eg-deals-sort" style="width:100%;padding:11px;border:none;border-radius:10px;background:#ff9900;color:#131921;font-weight:800;font-size:14px;cursor:pointer">🔥 رتّب حسب الخصم (الأكبر الأول)</button>
-        <button id="eg-deals-scan" style="width:100%;padding:11px;border:none;border-radius:10px;background:#232f3e;color:#fff;font-weight:800;font-size:14px;cursor:pointer">🏆 أقوى عروض السوق</button>
-        <button id="eg-deals-compare" style="width:100%;padding:11px;border:none;border-radius:10px;background:#7b5ea7;color:#fff;font-weight:800;font-size:14px;cursor:pointer">📊 قائمة مقارنة الأسعار</button>
         <button id="eg-deals-stop" style="display:none;width:100%;padding:10px;border:none;border-radius:10px;background:#b12704;color:#fff;font-weight:700;font-size:13px;cursor:pointer">⏹️ إيقاف</button>
         <button id="eg-deals-filters-toggle" style="width:100%;padding:8px;border:none;border-radius:8px;background:#f0f2f2;color:#131921;font-weight:700;font-size:13px;cursor:pointer">⚙️ فلاتر ▾</button>
         <div id="eg-deals-filters" style="display:none;flex-direction:column;gap:10px;background:#f7f7f7;border-radius:10px;padding:10px">
           <div id="eg-deals-seller-row" style="${SITE === 'amazon' ? '' : 'display:none'}">
             <label style="font-size:14px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
-              <input type="checkbox" id="eg-deals-amazon-only" style="width:18px;height:18px"> البائع: أمازون بس
+              <input type="checkbox" id="eg-deals-amazon-only" style="width:18px;height:18px"> البائع: Amazon.eg فقط
             </label>
             <div style="font-size:11px;color:#888;line-height:1.4;margin-top:2px">بيعتمد على علامة برايم و«الشحن من أمازون» — أمازون مش بيكتب اسم البائع في نتائج البحث.</div>
           </div>
           <label style="font-size:13px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
-            <input type="checkbox" id="eg-deals-autocmp" style="width:18px;height:18px"> ⚖️ مقارنة تلقائية على كل منتج
+            <input type="checkbox" id="eg-deals-hide-sponsored" style="width:18px;height:18px"> 🚫 إخفاء الممول
           </label>
           <label style="font-size:13px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
             <input type="checkbox" id="eg-deals-livesort" style="width:18px;height:18px"> 🔀 ترتيب تلقائي حسب الخصم
@@ -3149,15 +3160,12 @@
             <button type="button" data-mindisc="25" style="padding:6px 11px;border-radius:999px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #d5d9d9;background:#fff;color:#131921">25%</button>
             <button type="button" data-mindisc="35" style="padding:6px 11px;border-radius:999px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #d5d9d9;background:#fff;color:#131921">35%</button>
             <button type="button" data-mindisc="50" style="padding:6px 11px;border-radius:999px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #d5d9d9;background:#fff;color:#131921">50%</button>
+            <button type="button" data-mindisc="70" style="padding:6px 11px;border-radius:999px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #d5d9d9;background:#fff;color:#131921">70%</button>
           </div>
           <div style="font-size:11px;color:#888;line-height:1.4">المنتجات اللي خصمها أقل من كده بتتخفي من الصفحة — غيّر القيمة وهتتطبق فوراً من غير ريفرش، وبتتحفظ للمرات الجاية.</div>
           <label style="font-size:13px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
             <input type="checkbox" id="eg-deals-rating4" style="width:18px;height:18px"> ⭐ تقييم 4+ بس
           </label>
-          <label style="font-size:13px;font-weight:700;color:#131921;display:flex;gap:8px;align-items:center;cursor:pointer">
-            <input type="checkbox" id="eg-deals-real-only" style="width:18px;height:18px"> ✅ خصومات حقيقية بس
-          </label>
-          <div style="font-size:11px;color:#888;line-height:1.4">بيخفي المنتجات اللي المقارنة قالت إن خصمها مشكوك فيه 🚨 — فعّل «أقوى عروض السوق» أو «قارن» على المنتج الأول عشان يشتغل.</div>
           <div style="display:flex;gap:8px">
             <button id="eg-deals-favs" style="flex:1;padding:10px;border:1px solid #d5d9d9;border-radius:10px;background:#fff;color:#131921;font-weight:800;font-size:13px;cursor:pointer">❤️ المفضلة (0)</button>
             <button id="eg-deals-watch" style="flex:1;padding:10px;border:1px solid #d5d9d9;border-radius:10px;background:#fff;color:#131921;font-weight:800;font-size:13px;cursor:pointer">👁️ المتابعة (0)</button>
@@ -3219,8 +3227,8 @@
       if (circlePinned()) return;
       cDragging = true;
       const rect = root.getBoundingClientRect();
-      cOrigLeft = rect.left;
-      cOrigTop = rect.top;
+      cOrigLeft = rect.left + viewBounds().left;
+      cOrigTop = rect.top + viewBounds().top;
       try { circleBtn.setPointerCapture(e.pointerId); } catch (err) { /* تجاهل */ }
       e.preventDefault();
     });
@@ -3354,11 +3362,24 @@
       reportFilters();
     });
 
-    realOnlyChk.checked = realOnly;
-    realOnlyChk.addEventListener('change', () => {
-      realOnly = realOnlyChk.checked;
-      reportFilters();
-    });
+    if (realOnlyChk) {
+      realOnlyChk.checked = realOnly;
+      realOnlyChk.addEventListener('change', () => {
+        realOnly = realOnlyChk.checked;
+        reportFilters();
+      });
+    }
+
+    const hideSponsoredChk = panel.querySelector('#eg-deals-hide-sponsored');
+    if (hideSponsoredChk) {
+      hideSponsored = storeGet('hideSponsoredV1', '1') === '1';
+      hideSponsoredChk.checked = hideSponsored;
+      hideSponsoredChk.addEventListener('change', () => {
+        hideSponsored = hideSponsoredChk.checked;
+        storeSet('hideSponsoredV1', hideSponsored ? '1' : '0');
+        reportFilters();
+      });
+    }
 
     // أقل خصم (في قسم الفلاتر): أزرار سريعة 20/25/35/50% — محفوظة، وبتعيد
     // الفلترة فوراً من غير ريفرش (المنتجات المخفية بترجع لو قلّلت الحد)
@@ -3418,8 +3439,8 @@
       setStatus('تم الترتيب ✅ — ' + r.sorted + ' منتج عليهم خصم، من الأكبر للأصغر' + (r.hidden > 0 ? '، واتخفى ' + r.hidden + ' منتج من غير خصم أو خصم أقل من ' + MIN_DISCOUNT + '%.' : '.'));
     });
 
-    scanBtn.addEventListener('click', scanMarket);
-    compareListBtn.addEventListener('click', openCompareList);
+    if (scanBtn) scanBtn.addEventListener('click', scanMarket);
+    if (compareListBtn) compareListBtn.addEventListener('click', openCompareList);
 
     // pointerdown بيوصل أسرع من click لما الصفحة تقيلة — عشان زرار الإيقاف
     // يستجيب حتى لو المتصفح مشغول
